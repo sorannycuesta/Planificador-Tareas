@@ -137,25 +137,47 @@ class TaskManager {
     this.tasks = newTasks;
   }
 
-  // Guarda las tareas en el navegador (localStorage) para que no se pierdan al recargar
+  // Guarda las tareas y el currentId en el navegador (Tarea 8)
   save() {
-    localStorage.setItem('planificador.tasks', JSON.stringify(this.tasks));
-    localStorage.setItem('planificador.currentId', String(this.currentId));
+    // localStorage solo guarda texto (String), por eso convertimos el arreglo a JSON
+    const tasksJson = JSON.stringify(this.tasks);
+    localStorage.setItem('tasks', tasksJson);
+
+    // currentId es un número: lo convertimos a String para guardarlo
+    const currentId = String(this.currentId);
+    localStorage.setItem('currentId', currentId);
   }
 
-  // Recupera lo guardado. Devuelve true si había datos y false si no (primera visita)
+  // Recupera lo guardado (Tarea 8). Devuelve true si había tareas guardadas
+  // y false si no (primera visita).
   load() {
-    const savedTasks = localStorage.getItem('planificador.tasks');
-    if (savedTasks === null) {
+    const tasksJson = localStorage.getItem('tasks');
+    if (!tasksJson) {
       return false;
     }
-    try {
-      this.tasks = JSON.parse(savedTasks);
-      this.currentId = Number(localStorage.getItem('planificador.currentId')) || 0;
 
-      // Compatibilidad: en la versión anterior una tarea terminada se guardaba como
-      // status 'CERRADO' o con completed = true. Ahora se guarda como status 'DONE'.
+    try {
+      // JSON.parse convierte el texto guardado otra vez en un arreglo de tareas
+      const savedTasks = JSON.parse(tasksJson);
+      if (!Array.isArray(savedTasks)) {
+        return false;
+      }
+      this.tasks = savedTasks;
+
+      // El id se guardó como String: lo convertimos de nuevo a Number
+      const currentId = localStorage.getItem('currentId');
+      if (currentId) {
+        this.currentId = Number(currentId);
+      }
+
       for (let task of this.tasks) {
+        // Seguridad: currentId nunca debe quedar por debajo del id más alto
+        if (task.id > this.currentId) {
+          this.currentId = task.id;
+        }
+
+        // Compatibilidad: antes una tarea terminada se guardaba como status 'CERRADO'
+        // o con completed = true. Ahora se guarda como status 'DONE'.
         if (task.completed || task.status === 'CERRADO') {
           if (task.status !== 'CERRADO') {
             task.previousStatus = task.status;
