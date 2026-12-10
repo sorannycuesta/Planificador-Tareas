@@ -1,250 +1,410 @@
-// ===== Datos de apoyo para dibujar las tarjetas =====
+import { pedir } from './api.js';
 
-// Estados de una tarea: texto, ícono y clase de color del badge
-const ESTADOS = {
-  PORHACER:   { texto: 'Por hacer',   icono: 'bi-flag',              clase: 'estado-porhacer' },
-  ENPROGRESO: { texto: 'En progreso', icono: 'bi-clock',             clase: 'estado-progreso' },
-  DONE:       { texto: 'Completada',  icono: 'bi-check-circle-fill', clase: 'estado-cerrado' }
+// ============================================================
+// Constantes
+// ============================================================
+
+export const PRIORIDADES = {
+  Alta: 'prio-alta',
+  Media: 'prio-media',
+  Baja: 'prio-baja'
 };
 
-// Categoría -> clase de color de la etiqueta
-const CATEGORIAS = {
-  'Website': 'etiqueta-website',
-  'Diseño': 'etiqueta-diseno',
-  'App móvil': 'etiqueta-app',
-  'Branding': 'etiqueta-branding'
+export const COLUMNAS = {
+  PORHACER: 'Por hacer',
+  ENPROGRESO: 'En progreso',
+  DONE: 'Cerrado'
 };
 
-// Prioridad -> clase de color
-const PRIORIDADES = {
-  'Alta': 'prio-alta',
-  'Media': 'prio-media',
-  'Baja': 'prio-baja'
-};
+const ORDEN_PRIORIDAD = { Alta: 0, Media: 1, Baja: 2 };
 
-// Evita que un texto escrito por el usuario se interprete como HTML (por ejemplo "<b>")
-function escapeHtml(text) {
-  return String(text)
+const LISTAS_TABLERO = [
+  { status: 'PORHACER', lista: '#lista-porhacer', contador: '#contador-porhacer' },
+  { status: 'ENPROGRESO', lista: '#lista-progreso', contador: '#contador-progreso' },
+  { status: 'DONE', lista: '#lista-cerrado', contador: '#contador-cerrado' }
+];
+
+const NOMBRE_USUARIO = 'Soranny';
+const MS_POR_DIA = 86400000;
+const CLAVE_EXTRAS = 'task_extras';
+
+// ============================================================
+// Utilidades de texto y fechas
+// ============================================================
+
+// Evita que un texto del usuario se interprete como HTML
+export function escapeHtml(text) {
+  return String(text || '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 }
 
-// Convierte '2026-11-30' en '30 nov'
-function formatDate(dateString) {
-  if (!dateString) return 'Sin fecha';
-  const parts = dateString.split('-'); // ['2026', '11', '30']
-  const date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-  return date.toLocaleDateString('es', { day: 'numeric', month: 'short' }).replace('.', '');
+// 5 -> '05'
+function pad(n) {
+  return String(n).padStart(2, '0');
 }
 
-// Devuelve el HTML de la tarjeta de UNA tarea (Tarea 7: ahora recibe el id).
-// data-task-id guarda el id: así sabremos qué tarea es cuando hagan clic en un botón.
-function createTaskHtml(id, name, description, dueDate, status, category = '', priority = '') {
-  const estado = ESTADOS[status] || ESTADOS.PORHACER;
-  const isDone = status === 'DONE';
-  const claseCompletada = isDone ? ' completada' : '';
+// Date -> 'AAAA-MM-DD'
+function toDateText(date) {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
 
-  // Categoría y prioridad son opcionales: solo se dibujan si existen
-  const etiqueta = category
-    ? '<span class="etiqueta ' + (CATEGORIAS[category] || 'etiqueta-general') + '">' + escapeHtml(category) + '</span>'
-    : '';
-  const prioridad = priority
-    ? '<span class="prioridad ' + (PRIORIDADES[priority] || '') + '">' + escapeHtml(priority) + '</span>'
-    : '';
+// 'AAAA-MM-DD' -> Date en hora local
+function parseDate(dateString) {
+  const [year, month, day] = dateString.split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
 
-  // Una tarea pendiente muestra "Mark As Done"; una tarea hecha muestra "Desmarcar"
-  const botonEstado = isDone
-    ? `<button type="button" class="undo-button btn btn-completar flex-grow-1">
-            <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Desmarcar
-          </button>`
-    : `<button type="button" class="done-button btn btn-completar flex-grow-1">
-            <i class="bi bi-check2-circle" aria-hidden="true"></i> Mark As Done
-          </button>`;
+// '2026-11-30' -> '30 nov'
+function formatDate(dateString) {
+  if (!dateString) return 'Sin fecha';
+  return parseDate(dateString)
+    .toLocaleDateString('es', { day: 'numeric', month: 'short' })
+    .replace('.', '');
+}
+
+// Días que faltan (negativo = ya pasó, 0 = hoy)
+function daysUntil(dueDate) {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((parseDate(dueDate) - today) / MS_POR_DIA);
+}
+
+// Aviso de vencimiento de una tarea
+export function getDueInfo(dueDate, status) {
+  if (status === 'DONE') return { clave: 'hecha', texto: 'Completada', clase: 'venc-hecha', dias: null };
+  if (!dueDate) return { clave: 'sinfecha', texto: 'Sin fecha', clase: 'venc-atiempo', dias: 999 };
+
+  const dias = daysUntil(dueDate);
+  if (dias < 0) return { clave: 'atrasada', texto: 'Atrasada', clase: 'venc-atrasada', dias };
+  if (dias === 0) return { clave: 'hoy', texto: 'Vence hoy', clase: 'venc-hoy', dias };
+  if (dias === 1) return { clave: 'manana', texto: 'Vence mañana', clase: 'venc-manana', dias };
+  if (dias <= 3) return { clave: 'proxima', texto: 'Próxima a vencer', clase: 'venc-proxima', dias };
+  return { clave: 'atiempo', texto: 'A tiempo', clase: 'venc-atiempo', dias };
+}
+
+// ============================================================
+// Plantillas HTML
+// ============================================================
+
+function createMoveOptionsHtml(currentStatus) {
+  return Object.entries(COLUMNAS)
+    .filter(([status]) => status !== currentStatus)
+    .map(([status, nombre]) => `
+      <li><button type="button" class="dropdown-item move-button" data-status="${status}">
+        <i class="bi bi-arrow-right-circle" aria-hidden="true"></i> Mover a ${nombre}
+      </button></li>`)
+    .join('');
+}
+
+function createStatusButtonHtml(isDone) {
+  const clase = isDone ? 'undo-button' : 'done-button';
+  const icono = isDone ? 'bi-arrow-counterclockwise' : 'bi-check2-circle';
+  const texto = isDone ? 'Desmarcar' : 'Mark As Done';
 
   return `
-    <article class="card tarjeta-tarea${claseCompletada}" data-task-id="${id}">
-      <div class="card-body d-flex flex-column">
-        <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
-          <span class="estado ${estado.clase}"><i class="bi ${estado.icono}" aria-hidden="true"></i> ${estado.texto}</span>
-          <button type="button" class="btn btn-icono btn-icono-sm" aria-label="Más opciones: ${escapeHtml(name)}"><i class="bi bi-three-dots-vertical" aria-hidden="true"></i></button>
+    <button type="button" class="${clase} btn btn-completar w-100 mt-3">
+      <i class="bi ${icono}" aria-hidden="true"></i> ${texto}
+    </button>`;
+}
+
+// Tarjeta de una tarea en el tablero
+function createTaskHtml({ id, name, description, dueDate, status, category, priority }) {
+  const isDone = status === 'DONE';
+  const venc = getDueInfo(dueDate, status);
+
+  const chipPrioridad = priority
+    ? `<span class="prioridad ${PRIORIDADES[priority] || ''}">${escapeHtml(priority)}</span>`
+    : '';
+  const iconoEstado = isDone ? '<i class="bi bi-check-circle-fill" aria-hidden="true"></i> ' : '';
+  const chipEstado = `<span class="vencimiento ${venc.clase}">${iconoEstado}${venc.texto}</span>`;
+
+  const clasePrioridad = priority ? ` prio-card-${priority.toLowerCase()}` : '';
+  const claseCompletada = isDone ? ' completada' : '';
+  const meta = formatDate(dueDate) + (category ? ` · ${escapeHtml(category)}` : '');
+
+  return `
+    <article class="card tarjeta-tarea${claseCompletada}${clasePrioridad}" data-task-id="${id}" draggable="true">
+      <div class="card-body">
+        <div class="d-flex align-items-center gap-2 mb-2">
+          ${chipPrioridad}
+          ${chipEstado}
+          <div class="dropdown ms-auto">
+            <button type="button" class="btn btn-icono btn-icono-sm" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Más opciones: ${escapeHtml(name)}">
+              <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end menu-tarea">
+              <li><button type="button" class="dropdown-item details-button"><i class="bi bi-eye" aria-hidden="true"></i> Ver detalles</button></li>
+              <li><button type="button" class="dropdown-item edit-button"><i class="bi bi-pencil" aria-hidden="true"></i> Editar</button></li>
+              <li><hr class="dropdown-divider"></li>
+              ${createMoveOptionsHtml(status)}
+              <li><hr class="dropdown-divider"></li>
+              <li><button type="button" class="dropdown-item text-danger delete-button" aria-label="Eliminar tarea: ${escapeHtml(name)}"><i class="bi bi-trash3" aria-hidden="true"></i> Eliminar</button></li>
+            </ul>
+          </div>
         </div>
         <h3 class="titulo-pequeno tarea-titulo">${escapeHtml(name)}</h3>
-        <p class="texto-suave mb-3">${escapeHtml(description)}</p>
-        <div class="mt-auto d-flex flex-wrap align-items-center gap-2">
-          ${etiqueta}
-          ${prioridad}
-          <span class="tarea-fecha ms-auto"><i class="bi bi-calendar3" aria-hidden="true"></i> Entrega: ${formatDate(dueDate)}</span>
-        </div>
-        <div class="d-flex gap-2 mt-3">
-          ${botonEstado}
-          <button type="button" class="delete-button btn btn-eliminar" aria-label="Eliminar tarea: ${escapeHtml(name)}">
-            <i class="bi bi-trash3" aria-hidden="true"></i> Eliminar
-          </button>
-        </div>
+        <p class="texto-suave">${escapeHtml(description)}</p>
+        <div class="tarea-meta"><i class="bi bi-calendar3" aria-hidden="true"></i> ${meta}</div>
+        ${createStatusButtonHtml(isDone)}
       </div>
     </article>`;
 }
 
-// ===== Clase que guarda y gestiona las tareas =====
-class TaskManager {
-  // currentId es el último id usado. Si no se indica, empieza en 0.
-  constructor(currentId = 0) {
+// Elemento de "Mi día" y "Recordatorios"
+// REVISAR: en el código recibido esta plantilla venía vacía
+function createReminderHtml({ task, info }) {
+  const prioridad = task.priority ? ` · Prioridad ${escapeHtml(task.priority.toLowerCase())}` : '';
+
+  return `
+    <div class="mb-2">
+      <div>${escapeHtml(task.name)}</div>
+      <small class="${info.clase}">${info.texto}${prioridad}</small>
+    </div>`;
+}
+
+// ============================================================
+// Gestor de tareas (conectado al backend)
+// ============================================================
+
+export class TaskManager {
+  constructor() {
     this.tasks = [];
-    this.currentId = currentId;
+    this.searchText = '';  // texto del buscador, en minúsculas
+    this.monthOffset = 0;  // 0 = este mes, -1 = el anterior
   }
 
-  // Crea una tarea nueva y la guarda en this.tasks (Tarea 5)
-  // category y priority son opcionales: la tarjeta las usa para mostrar sus etiquetas.
-  addTask(name, description, dueDate, status, category = '', priority = '') {
-    // 1. Aumentamos el contador: así cada tarea recibe un id distinto (1, 2, 3...)
-    this.currentId++;
+  // ---------- Datos extra en localStorage ----------
 
-    // 2. Guardamos un objeto con los datos de la tarea.
-    //    Regla de esta actividad: toda tarea nueva empieza como 'PORHACER'.
-    this.tasks.push({
-      id: this.currentId,
-      name: name,
-      description: description,
-      dueDate: dueDate,
-      status: 'PORHACER',
-      category: category,
-      priority: priority
+  _getExtras() {
+    return JSON.parse(localStorage.getItem(CLAVE_EXTRAS) || '{}');
+  }
+
+  _saveExtra(id, category, priority, previousStatus = '') {
+    const extras = this._getExtras();
+    extras[id] = { category, priority, previousStatus };
+    localStorage.setItem(CLAVE_EXTRAS, JSON.stringify(extras));
+  }
+
+  // Une la tarea del backend con los datos que solo viven en el navegador
+  _buildTask(task, { category, priority, previousStatus } = {}) {
+    return {
+      ...task,
+      description: task.description || '',
+      category: category || '',
+      priority: priority || '',
+      previousStatus: previousStatus || 'PORHACER'
+    };
+  }
+
+  // ---------- CRUD ----------
+
+  async loadFromBackend() {
+    const data = await pedir();
+    const extras = this._getExtras();
+
+    this.tasks = (data || []).map(task => this._buildTask(task, extras[task.id]));
+    this.render();
+  }
+
+  async addTask(name, description, dueDate, status, category = '', priority = '') {
+    const savedTask = await pedir('', {
+      metodo: 'POST',
+      cuerpo: { name, description, dueDate, status: status || 'PORHACER' }
     });
+
+    this._saveExtra(savedTask.id, category, priority);
+    this.tasks.push(this._buildTask(savedTask, { category, priority }));
+    this.render();
   }
 
-  // Busca y devuelve la tarea con ese id (Tarea 7). Si no existe, devuelve undefined.
   getTaskById(taskId) {
-    let foundTask;
-    for (let task of this.tasks) {
-      if (task.id === taskId) {
-        foundTask = task;
-      }
-    }
-    return foundTask;
+    return this.tasks.find(task => task.id === taskId);
   }
 
-  // Elimina la tarea con ese id (Tarea 6)
-  deleteTask(taskId) {
-    const newTasks = [];
-    // Recorremos todas las tareas y nos quedamos con las que NO tienen ese id
-    for (let task of this.tasks) {
-      if (task.id !== taskId) {
-        newTasks.push(task);
-      }
+  async updateTask(taskId, name, description, dueDate, status, category, priority) {
+    const existing = this.getTaskById(taskId);
+    if (!existing) return;
+
+    const seCompleta = status === 'DONE' && existing.status !== 'DONE';
+    const previousStatus = seCompleta ? existing.status : existing.previousStatus || 'PORHACER';
+
+    const updatedTask = await pedir(`/${taskId}`, {
+      metodo: 'PUT',
+      cuerpo: { name, description, dueDate, status }
+    });
+
+    this._saveExtra(taskId, category, priority, previousStatus);
+
+    const index = this.tasks.findIndex(task => task.id === taskId);
+    if (index !== -1) {
+      this.tasks[index] = this._buildTask(updatedTask, { category, priority, previousStatus });
     }
-    this.tasks = newTasks;
+    this.render();
   }
 
-  // Guarda las tareas y el currentId en el navegador (Tarea 8)
-  save() {
-    // localStorage solo guarda texto (String), por eso convertimos el arreglo a JSON
-    const tasksJson = JSON.stringify(this.tasks);
-    localStorage.setItem('tasks', tasksJson);
-
-    // currentId es un número: lo convertimos a String para guardarlo
-    const currentId = String(this.currentId);
-    localStorage.setItem('currentId', currentId);
+  async deleteTask(taskId) {
+    await pedir(`/${taskId}`, { metodo: 'DELETE' });
+    this.tasks = this.tasks.filter(task => task.id !== taskId);
+    this.render();
   }
 
-  // Recupera lo guardado (Tarea 8). Devuelve true si había tareas guardadas
-  // y false si no (primera visita).
-  load() {
-    const tasksJson = localStorage.getItem('tasks');
-    if (!tasksJson) {
-      return false;
-    }
+  // ---------- Consultas ----------
 
-    try {
-      // JSON.parse convierte el texto guardado otra vez en un arreglo de tareas
-      const savedTasks = JSON.parse(tasksJson);
-      if (!Array.isArray(savedTasks)) {
-        return false;
-      }
-      this.tasks = savedTasks;
-
-      // El id se guardó como String: lo convertimos de nuevo a Number
-      const currentId = localStorage.getItem('currentId');
-      if (currentId) {
-        this.currentId = Number(currentId);
-      }
-
-      for (let task of this.tasks) {
-        // Seguridad: currentId nunca debe quedar por debajo del id más alto
-        if (task.id > this.currentId) {
-          this.currentId = task.id;
-        }
-
-        // Compatibilidad: antes una tarea terminada se guardaba como status 'CERRADO'
-        // o con completed = true. Ahora se guarda como status 'DONE'.
-        if (task.completed || task.status === 'CERRADO') {
-          if (task.status !== 'CERRADO') {
-            task.previousStatus = task.status;
-          }
-          task.status = 'DONE';
-        }
-        delete task.completed;
-      }
-      return true;
-    } catch (error) {
-      console.log('No se pudieron leer las tareas guardadas:', error);
-      return false;
-    }
+  matchesSearch(task) {
+    if (!this.searchText) return true;
+    const text = `${task.name} ${task.description} ${task.category}`.toLowerCase();
+    return text.includes(this.searchText);
   }
 
-  // Dibuja las tareas en la pantalla, cada una en la columna de su estado
+  countByStatus(status) {
+    return this.tasks.filter(task => task.status === status).length;
+  }
+
+  // Pendientes que vencen en máximo "maxDias", ordenadas por fecha y prioridad
+  getUpcoming(maxDias) {
+    const orden = task => ORDEN_PRIORIDAD[task.priority] ?? 3;
+
+    return this.tasks
+      .filter(task => task.status !== 'DONE')
+      .map(task => ({ task, info: getDueInfo(task.dueDate, task.status) }))
+      .filter(({ info }) => info.dias <= maxDias)
+      .sort((a, b) => a.info.dias - b.info.dias || orden(a.task) - orden(b.task));
+  }
+
+  // ---------- Pintado en pantalla ----------
+
   render() {
-    const columnas = [
-      { status: 'PORHACER',   lista: '#lista-porhacer', contador: '#contador-porhacer' },
-      { status: 'ENPROGRESO', lista: '#lista-progreso', contador: '#contador-progreso' },
-      { status: 'DONE',       lista: '#lista-cerrado',  contador: '#contador-cerrado' }
-    ];
-
-    for (let columna of columnas) {
-      const contenedor = document.querySelector(columna.lista);
-      const scroll = contenedor.scrollTop; // para no perder el desplazamiento de la columna
-
-      // filter se queda con las tareas de esta columna
-      const tareasDeLaColumna = this.tasks.filter(function (task) {
-        return task.status === columna.status;
-      });
-
-      if (tareasDeLaColumna.length === 0) {
-        contenedor.innerHTML = '<p class="columna-vacia">No hay tareas</p>';
-      } else {
-        // map convierte cada tarea en su HTML; a createTaskHtml le pasamos task.id
-        contenedor.innerHTML = tareasDeLaColumna.map(function (task) {
-          return createTaskHtml(task.id, task.name, task.description, task.dueDate,
-                                task.status, task.category, task.priority);
-        }).join('');
-      }
-
-      contenedor.scrollTop = scroll;
-      document.querySelector(columna.contador).textContent = tareasDeLaColumna.length;
-    }
-
+    this.renderBoard();
     this.renderSummary();
+    this.renderGreeting();
+    this.renderMyDay();
+    this.renderReminders();
+    this.renderCalendar();
   }
 
-  // Actualiza las 4 cards de resumen y la barra de progreso
+  renderBoard() {
+    for (const { status, lista, contador } of LISTAS_TABLERO) {
+      const contenedor = document.querySelector(lista);
+      const scroll = contenedor.scrollTop;
+      const tareas = this.tasks.filter(task => task.status === status && this.matchesSearch(task));
+
+      contenedor.innerHTML = tareas.length
+        ? tareas.map(createTaskHtml).join('')
+        : 'No hay tareas';
+      contenedor.scrollTop = scroll;
+      document.querySelector(contador).textContent = tareas.length;
+    }
+  }
+
   renderSummary() {
     const total = this.tasks.length;
-    const contar = (status) => this.tasks.filter(function (task) { return task.status === status; }).length;
-
-    const completadas = contar('DONE');
-    const enProgreso = contar('ENPROGRESO');
-    const porHacer = contar('PORHACER');
+    const completadas = this.countByStatus('DONE');
     const porcentaje = total === 0 ? 0 : Math.round((completadas / total) * 100);
 
-    document.querySelector('#resumen-total').textContent = total;
-    document.querySelector('#resumen-completadas').textContent = completadas;
-    document.querySelector('#resumen-progreso').textContent = enProgreso;
-    document.querySelector('#resumen-porhacer').textContent = porHacer;
+    this._setText('#resumen-total', total);
+    this._setText('#resumen-completadas', completadas);
+    this._setText('#resumen-progreso', this.countByStatus('ENPROGRESO'));
+    this._setText('#resumen-porhacer', this.countByStatus('PORHACER'));
+    this._setText('#progreso-porcentaje', `${porcentaje}%`);
+    this._setText('#progreso-texto', `${completadas} de ${total} tareas completadas`);
 
-    document.querySelector('#progreso-porcentaje').textContent = porcentaje + '%';
-    document.querySelector('#progreso-barra').style.width = porcentaje + '%';
+    document.querySelector('#progreso-barra').style.width = `${porcentaje}%`;
     document.querySelector('#progreso-contenedor').setAttribute('aria-valuenow', porcentaje);
-    document.querySelector('#progreso-texto').textContent = completadas + ' de ' + total + ' tareas completadas';
+  }
+
+  renderGreeting() {
+    const hora = new Date().getHours();
+    const saludo = hora < 12 ? 'Buenos días' : hora < 19 ? 'Buenas tardes' : 'Buenas noches';
+
+    const urgentes = this.getUpcoming(0);
+    const atrasadas = urgentes.filter(({ info }) => info.clave === 'atrasada').length;
+    const hoy = urgentes.length - atrasadas;
+
+    let detalle = 'No tienes tareas urgentes por hoy.';
+    if (urgentes.length > 0) {
+      detalle = `Tienes ${hoy} ${hoy === 1 ? 'tarea' : 'tareas'} para hoy`;
+      if (atrasadas > 0) {
+        detalle += ` y ${atrasadas} ${atrasadas === 1 ? 'atrasada' : 'atrasadas'}`;
+      }
+      detalle += '.';
+    }
+
+    this._setText('#saludo', `${saludo}, ${NOMBRE_USUARIO}`);
+    this._setText('#saludo-detalle', detalle);
+  }
+
+  renderMyDay() {
+    const urgentes = this.getUpcoming(0);
+
+    this._setText('#mi-dia-contador', urgentes.length);
+    document.querySelector('#mi-dia-lista').innerHTML = urgentes.length
+      ? urgentes.map(createReminderHtml).join('')
+      : 'No tienes nada urgente por hoy. ¡Buen trabajo!';
+  }
+
+  renderReminders() {
+    const proximas = this.getUpcoming(3);
+    const html = proximas.length
+      ? proximas.map(createReminderHtml).join('')
+      : 'No tienes recordatorios pendientes.';
+
+    document.querySelector('#recordatorios-lista').innerHTML = html;
+    document.querySelector('#campana-lista').innerHTML = html;
+    this._setText('#recordatorios-contador', proximas.length);
+    this._setText('#campana-contador', proximas.length);
+    document.querySelector('#campana-contador').classList.toggle('d-none', proximas.length === 0);
+  }
+
+  renderCalendar() {
+    const hoy = new Date();
+    const mes = new Date(hoy.getFullYear(), hoy.getMonth() + this.monthOffset, 1);
+    const year = mes.getFullYear();
+    const month = mes.getMonth();
+
+    const titulo = mes.toLocaleDateString('es', { month: 'long', year: 'numeric' });
+    this._setText('#titulo-calendario', titulo.charAt(0).toUpperCase() + titulo.slice(1));
+
+    const pendientesPorFecha = {};
+    for (const { status, dueDate } of this.tasks) {
+      if (status !== 'DONE' && dueDate) {
+        pendientesPorFecha[dueDate] = (pendientesPorFecha[dueDate] || 0) + 1;
+      }
+    }
+
+    const hoyTexto = toDateText(hoy);
+    const huecosIniciales = (mes.getDay() + 6) % 7;  // la semana empieza en lunes
+    const diasDelMes = new Date(year, month + 1, 0).getDate();
+    const celdas = Array(huecosIniciales).fill('<td></td>');
+
+    for (let dia = 1; dia <= diasDelMes; dia++) {
+      const fecha = toDateText(new Date(year, month, dia));
+      const pendientes = pendientesPorFecha[fecha] || 0;
+      let atributos = '';
+
+      if (pendientes > 0) {
+        const clase = fecha < hoyTexto ? 'dia-atrasada' : 'dia-con-tarea';
+        const texto = pendientes === 1 ? 'tarea pendiente' : 'tareas pendientes';
+        atributos = ` class="${clase}" title="${pendientes} ${texto}"`;
+      }
+
+      // REVISAR: la clase "dia-hoy" debe coincidir con la de tu CSS
+      const numero = fecha === hoyTexto ? `<span class="dia-hoy">${dia}</span>` : dia;
+      celdas.push(`<td${atributos}>${numero}</td>`);
+    }
+
+    while (celdas.length % 7 !== 0) celdas.push('<td></td>');
+
+    let filas = '';
+    for (let i = 0; i < celdas.length; i += 7) {
+      filas += `<tr>${celdas.slice(i, i + 7).join('')}</tr>`;
+    }
+    document.querySelector('#calendario-cuerpo').innerHTML = filas;
+  }
+
+  _setText(selector, text) {
+    document.querySelector(selector).textContent = text;
   }
 }
