@@ -153,16 +153,26 @@ function createTaskHtml({ id, name, description, dueDate, status, category, prio
     </article>`;
 }
 
-// Elemento de "Mi día" y "Recordatorios"
-// REVISAR: en el código recibido esta plantilla venía vacía
-function createReminderHtml({ task, info }) {
+// Texto de una tarea en "Mi día", "Recordatorios" y la campana
+function createReminderTextHtml({ task, info }) {
   const prioridad = task.priority ? ` · Prioridad ${escapeHtml(task.priority.toLowerCase())}` : '';
 
   return `
-    <div class="mb-2">
-      <div>${escapeHtml(task.name)}</div>
-      <small class="${info.clase}">${info.texto}${prioridad}</small>
-    </div>`;
+    <div>${escapeHtml(task.name)}</div>
+    <small class="${info.clase}">${info.texto}${prioridad}</small>`;
+}
+
+function createReminderHtml(item) {
+  return `<li>${createReminderTextHtml(item)}</li>`;
+}
+
+// "Mi día" además lleva el botón "Hecha" (lo escucha index.js)
+function createMyDayHtml(item) {
+  return `
+    <li class="mi-dia-item d-flex align-items-center gap-2" data-task-id="${item.task.id}">
+      <div class="me-auto">${createReminderTextHtml(item)}</div>
+      <button type="button" class="mi-dia-hecho btn btn-borde btn-sm">Hecha</button>
+    </li>`;
 }
 
 // ============================================================
@@ -341,15 +351,15 @@ export class TaskManager {
 
     this._setText('#mi-dia-contador', urgentes.length);
     document.querySelector('#mi-dia-lista').innerHTML = urgentes.length
-      ? urgentes.map(createReminderHtml).join('')
-      : 'No tienes nada urgente por hoy. ¡Buen trabajo!';
+      ? urgentes.map(createMyDayHtml).join('')
+      : '<li>No tienes nada urgente por hoy. ¡Buen trabajo!</li>';
   }
 
   renderReminders() {
     const proximas = this.getUpcoming(3);
     const html = proximas.length
       ? proximas.map(createReminderHtml).join('')
-      : 'No tienes recordatorios pendientes.';
+      : '<li>No tienes recordatorios pendientes.</li>';
 
     document.querySelector('#recordatorios-lista').innerHTML = html;
     document.querySelector('#campana-lista').innerHTML = html;
