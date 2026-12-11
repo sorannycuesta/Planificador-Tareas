@@ -3,10 +3,35 @@ import { TaskManager, escapeHtml, getDueInfo, PRIORIDADES, COLUMNAS } from './ta
 // ===== Instancia de TaskManager conectada al Backend =====
 const taskManager = new TaskManager();
 
-// Carga inicial desde Spring Boot + PostgreSQL
-taskManager.loadFromBackend().catch((error) => {
-  console.error('Error al cargar las tareas desde el backend:', error);
-});
+// ===== Conexión con el backend: carga inicial, aviso y reintento =====
+const connectionAlert = document.querySelector('#alertaConexion');
+const retryButton = document.querySelector('#btnReintentar');
+
+function showConnection(type, message, withRetry) {
+  connectionAlert.classList.remove('d-none', 'alert-info', 'alert-danger');
+  connectionAlert.classList.add('alert-' + type);
+  document.querySelector('#alertaConexion-texto').textContent = message;
+  retryButton.classList.toggle('d-none', !withRetry);
+}
+
+async function loadTasks() {
+  // Si tarda más de 3 segundos, el servidor probablemente se está despertando
+  const slowTimer = setTimeout(() => {
+    showConnection('info', 'Conectando con el servidor… la primera vez puede tardar un poco.', false);
+  }, 3000);
+
+  try {
+    await taskManager.loadFromBackend();
+    connectionAlert.classList.add('d-none');
+  } catch (error) {
+    showConnection('danger', error.message, true);
+  } finally {
+    clearTimeout(slowTimer);
+  }
+}
+
+retryButton.addEventListener('click', loadTasks);
+loadTasks();
 
 // ===== Validación del formulario "Nueva tarea" =====
 const modalElement = document.querySelector('#modalTarea');
@@ -20,6 +45,8 @@ const newTaskPrioritySelect = document.querySelector('#newTaskPrioritySelect');
 const taskErrorAlert = document.querySelector('#taskErrorAlert');
 const taskSuccessAlert = document.querySelector('#taskSuccessAlert');
 let successTimer = null;
+let apiErrorTimer = null;
+const taskApiAlert = document.querySelector('#taskApiAlert');
 
 function validFormFieldInput(data) {
   const errors = [];
@@ -80,6 +107,26 @@ function showSuccess(message) {
   }, 4000);
 }
 
+// Aviso flotante cuando la API falla en una acción (mover, completar, eliminar...)
+function showApiError(message) {
+  taskApiAlert.textContent = message;
+  taskApiAlert.classList.remove('d-none');
+  clearTimeout(apiErrorTimer);
+  apiErrorTimer = setTimeout(function () {
+    taskApiAlert.classList.add('d-none');
+  }, 6000);
+}
+
+// Ejecuta una acción; si la API falla avisa y deja la pantalla como estaba
+async function run(action) {
+  try {
+    await action();
+  } catch (error) {
+    showApiError(error.message);
+    taskManager.render();
+  }
+}
+
 let editingTaskId = null;
 const formTitle = document.querySelector('#titulo-formulario');
 const saveButton = document.querySelector('#btnGuardarTarea');
@@ -132,6 +179,7 @@ newTaskForm.addEventListener('submit', async function (event) {
     return;
   }
 
+  saveButton.disabled = true; // evita enviar dos veces mientras espera al servidor
   try {
     let message;
     if (editingTaskId === null) {
@@ -147,6 +195,8 @@ newTaskForm.addEventListener('submit', async function (event) {
     bootstrap.Modal.getOrCreateInstance(modalElement).hide();
   } catch (error) {
     showErrors([{ message: error.message }]);
+  } finally {
+    saveButton.disabled = false;
   }
 });
 
@@ -193,10 +243,14 @@ function askToDelete(taskId) {
 document.querySelector('#btnConfirmarEliminar').addEventListener('click', async () => {
   const task = taskManager.getTaskById(taskToDeleteId);
   const name = task ? task.name : '';
-  await taskManager.deleteTask(taskToDeleteId);
+  try {
+    await taskManager.deleteTask(taskToDeleteId);
+    showSuccess('La tarea "' + name + '" se eliminó.');
+  } catch (error) {
+    showApiError(error.message);
+  }
   taskToDeleteId = null;
   bootstrap.Modal.getOrCreateInstance(modalConfirmar).hide();
-  showSuccess('La tarea "' + name + '" se eliminó.');
 });
 
 // ----- Panel lateral con los detalles -----
@@ -231,7 +285,7 @@ function showDetails(taskId) {
     </dl>
     <div class="d-grid gap-2 mt-4">
       <button type="button" class="btn btn-primario panel-editar"><i class="bi bi-pencil" aria-hidden="true"></i> Editar</button>
-      <button type="button" class="btn btn-borde panel-estado">${isDone ? 'Desmarcar' : 'Mark As Done'}</button>
+      <button type="button" class="btn btn-borde panel-estado">${isDone ? 'Desmarcar' : 'Completar'}</button>
       <button type="button" class="btn btn-eliminar panel-eliminar"><i class="bi bi-trash3" aria-hidden="true"></i> Eliminar</button>
     </div>`;
   bootstrap.Offcanvas.getOrCreateInstance(panelDetalle).show();
@@ -250,7 +304,7 @@ detalleContenido.addEventListener('click', async (event) => {
   if (event.target.closest('.panel-editar')) {
     closePanelThen(() => openTaskForm(task));
   } else if (event.target.closest('.panel-estado')) {
-    if (task.status === 'DONE') { await undoDone(taskId); } else { await markAsDone(taskId); }
+    await run(() => (task.status === 'DONE' ? undoDone(taskId) : markAsDone(taskId)));
     showDetails(taskId);
   } else if (event.target.closest('.panel-eliminar')) {
     closePanelThen(() => askToDelete(taskId));
@@ -269,16 +323,15 @@ tasksList.addEventListener('click', (event) => {
   const parentTask = event.target.closest('.tarjeta-tarea');
   if (!parentTask) return;
   const taskId = Number(parentTask.dataset.taskId);
-  if (event.target.closest('.done-button')) {
-    markAsDone(taskId);
-  } else if (event.target.closest('.undo-button')) {
-    undoDone(taskId);
+  const doneCheck = event.target.closest('.done-check');
+  if (doneCheck) {
+    run(() => (doneCheck.checked ? markAsDone(taskId) : undoDone(taskId)));
   } else if (event.target.closest('.delete-button')) {
     askToDelete(taskId);
   } else if (event.target.closest('.edit-button')) {
     openTaskForm(taskManager.getTaskById(taskId));
   } else if (event.target.closest('.move-button')) {
-    moveTask(taskId, event.target.closest('.move-button').dataset.status);
+    run(() => moveTask(taskId, event.target.closest('.move-button').dataset.status));
   } else if (event.target.closest('.details-button')) {
     showDetails(taskId);
   } else if (!event.target.closest('button, .dropdown')) {
@@ -314,13 +367,13 @@ tasksList.addEventListener('drop', (event) => {
   event.preventDefault();
   quitarResaltado();
   const taskId = Number(event.dataTransfer.getData('text/plain'));
-  moveTask(taskId, columna.dataset.status);
+  run(() => moveTask(taskId, columna.dataset.status));
 });
 // ===== Mi día: botón "Hecha" =====
 document.querySelector('#mi-dia-lista').addEventListener('click', (event) => {
   const boton = event.target.closest('.mi-dia-hecho');
   if (!boton) return;
-  markAsDone(Number(boton.closest('.mi-dia-item').dataset.taskId));
+  run(() => markAsDone(Number(boton.closest('.mi-dia-item').dataset.taskId)));
 });
 // ===== Buscador =====
 document.querySelector('#formBuscar').addEventListener('submit', (event) => event.preventDefault());

@@ -23,7 +23,7 @@
 
 <body>
 
-  <div class="app d-lg-flex">
+  <div class="app app-contenedor d-lg-flex">
 
     <!-- ========== BARRA LATERAL (en pantallas pequeñas se abre como menú) ========== -->
     <aside class="offcanvas-lg offcanvas-start sidebar" tabindex="-1" id="menuLateral" aria-labelledby="menuTitulo">
@@ -58,8 +58,14 @@
     <!-- ========== CONTENIDO PRINCIPAL ========== -->
     <main class="contenido flex-grow-1 p-3 p-md-4">
 
+      <!-- Aviso de conexión con el servidor -->
+      <div id="alertaConexion" class="alert alert-info d-flex align-items-center gap-3 d-none" role="status">
+        <span id="alertaConexion-texto" class="me-auto"></span>
+        <button type="button" id="btnReintentar" class="btn btn-borde btn-sm d-none">Reintentar</button>
+      </div>
+
       <!-- Encabezado: buscador, notificaciones y perfil -->
-      <header class="d-flex align-items-center gap-2 gap-md-3 mb-4">
+      <header class="d-flex align-items-center gap-2 gap-md-3 mb-3">
         <button class="btn btn-icono d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#menuLateral"
           aria-controls="menuLateral" aria-label="Abrir menú">
           <i class="bi bi-list fs-4" aria-hidden="true"></i>
@@ -108,7 +114,7 @@
           </div>
 
           <!-- 4 cards de resumen -->
-          <section class="row row-cols-2 row-cols-md-4 g-3 mb-4" aria-label="Resumen de tareas">
+          <section class="row row-cols-2 row-cols-md-4 g-3 mb-3" aria-label="Resumen de tareas">
             <div class="col">
               <div class="card resumen resumen-total h-100">
                 <div class="card-body">
@@ -148,19 +154,20 @@
           </section>
 
           <!-- Mi día: lo que vence hoy y lo atrasado -->
-          <section class="card mb-4" id="mi-dia" aria-labelledby="titulo-mi-dia">
+          <section class="card mb-3" id="mi-dia" aria-labelledby="titulo-mi-dia">
             <div class="card-body">
               <div class="d-flex align-items-center mb-3">
-                <h2 class="titulo-seccion me-auto mb-0" id="titulo-mi-dia"><i class="bi bi-sun" aria-hidden="true"></i>
+                <h2 class="titulo-seccion mb-0" id="titulo-mi-dia"><i class="bi bi-sun" aria-hidden="true"></i>
                   Mi día</h2>
+                <span class="texto-suave ms-2 me-auto" id="mi-dia-resumen"></span>
                 <span class="contador" id="mi-dia-contador">0</span>
               </div>
               <ul class="list-unstyled d-grid gap-2 mb-0" id="mi-dia-lista"></ul>
             </div>
           </section>
 
-          <!-- Lista de tareas: contenedor de Tarjetas de Tarea (ejemplo estático; el JS vendrá después) -->
-          <section class="card mb-4" id="tablero" aria-labelledby="titulo-tareas">
+          <!-- Lista de tareas: contenedor de Tarjetas de Tarea -->
+          <section class="card mb-3" id="tablero" aria-labelledby="titulo-tareas">
             <div class="card-body">
               <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                 <h2 class="titulo-seccion me-auto mb-0" id="titulo-tareas">Mis tareas</h2>
@@ -200,7 +207,7 @@
 
         </div>
 
-        <!-- ===== Columna derecha: calendario, progreso y Focus Time ===== -->
+        <!-- ===== Columna derecha: calendario, progreso y tiempo de enfoque ===== -->
         <aside class="col-12 col-xl-3" aria-label="Calendario, recordatorios, progreso y enfoque">
           <div class="row g-4">
 
@@ -264,7 +271,7 @@
             <div class="col-12">
               <section class="card text-center" aria-labelledby="titulo-focus">
                 <div class="card-body">
-                  <h2 class="titulo-pequeno text-start" id="titulo-focus">Focus Time</h2>
+                  <h2 class="titulo-pequeno text-start" id="titulo-focus">Tiempo de enfoque</h2>
                   <div class="reloj mx-auto my-3">
                     <svg class="reloj-anillo" viewBox="0 0 120 120" aria-hidden="true">
                       <circle class="reloj-pista" cx="60" cy="60" r="52"></circle>
@@ -292,7 +299,7 @@
     </main>
   </div>
 
-  <!-- ========== VENTANA: Nueva tarea (formulario estático; las validaciones con JS son la Tarea 3) ========== -->
+  <!-- ========== VENTANA: Nueva tarea ========== -->
   <div class="modal fade" id="modalTarea" tabindex="-1" aria-labelledby="titulo-formulario" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
       <div class="modal-content">
@@ -390,6 +397,7 @@
     crossorigin="anonymous"></script>
   <!-- Confirmación: tarea registrada -->
   <div id="taskSuccessAlert" class="alert alert-success alerta-flotante d-none" role="status" aria-live="polite"></div>
+  <div id="taskApiAlert" class="alert alert-danger alerta-flotante d-none" role="alert"></div>
 
   <script type="module" src="js/index.js"></script>
 

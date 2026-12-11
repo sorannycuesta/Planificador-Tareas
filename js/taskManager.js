@@ -26,7 +26,6 @@ const LISTAS_TABLERO = [
 
 const NOMBRE_USUARIO = 'Soranny';
 const MS_POR_DIA = 86400000;
-const CLAVE_EXTRAS = 'task_extras';
 
 // ============================================================
 // Utilidades de texto y fechas
@@ -99,17 +98,6 @@ function createMoveOptionsHtml(currentStatus) {
     .join('');
 }
 
-function createStatusButtonHtml(isDone) {
-  const clase = isDone ? 'undo-button' : 'done-button';
-  const icono = isDone ? 'bi-arrow-counterclockwise' : 'bi-check2-circle';
-  const texto = isDone ? 'Desmarcar' : 'Mark As Done';
-
-  return `
-    <button type="button" class="${clase} btn btn-completar w-100 mt-3">
-      <i class="bi ${icono}" aria-hidden="true"></i> ${texto}
-    </button>`;
-}
-
 // Tarjeta de una tarea en el tablero
 function createTaskHtml({ id, name, description, dueDate, status, category, priority }) {
   const isDone = status === 'DONE';
@@ -131,7 +119,10 @@ function createTaskHtml({ id, name, description, dueDate, status, category, prio
         <div class="d-flex align-items-center gap-2 mb-2">
           ${chipPrioridad}
           ${chipEstado}
-          <div class="dropdown ms-auto">
+          <div class="ms-auto d-flex align-items-center gap-2">
+            <input type="checkbox" class="form-check-input done-check" ${isDone ? 'checked' : ''}
+              aria-label="${isDone ? 'Desmarcar' : 'Completar'} tarea: ${escapeHtml(name)}">
+          <div class="dropdown">
             <button type="button" class="btn btn-icono btn-icono-sm" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Más opciones: ${escapeHtml(name)}">
               <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
             </button>
@@ -144,11 +135,11 @@ function createTaskHtml({ id, name, description, dueDate, status, category, prio
               <li><button type="button" class="dropdown-item text-danger delete-button" aria-label="Eliminar tarea: ${escapeHtml(name)}"><i class="bi bi-trash3" aria-hidden="true"></i> Eliminar</button></li>
             </ul>
           </div>
+          </div>
         </div>
         <h3 class="titulo-pequeno tarea-titulo">${escapeHtml(name)}</h3>
         <p class="texto-suave">${escapeHtml(description)}</p>
         <div class="tarea-meta"><i class="bi bi-calendar3" aria-hidden="true"></i> ${meta}</div>
-        ${createStatusButtonHtml(isDone)}
       </div>
     </article>`;
 }
@@ -184,49 +175,52 @@ export class TaskManager {
     this.tasks = [];
     this.searchText = '';  // texto del buscador, en minúsculas
     this.monthOffset = 0;  // 0 = este mes, -1 = el anterior
+    this.isLoading = false;  // true mientras se piden las tareas al backend
+    this.loadFailed = false; // true si la última carga falló
   }
 
-  // ---------- Datos extra en localStorage ----------
+  // ---------- CRUD (habla con el backend) ----------
 
-  _getExtras() {
-    return JSON.parse(localStorage.getItem(CLAVE_EXTRAS) || '{}');
-  }
-
-  _saveExtra(id, category, priority, previousStatus = '') {
-    const extras = this._getExtras();
-    extras[id] = { category, priority, previousStatus };
-    localStorage.setItem(CLAVE_EXTRAS, JSON.stringify(extras));
-  }
-
-  // Une la tarea del backend con los datos que solo viven en el navegador
-  _buildTask(task, { category, priority, previousStatus } = {}) {
+  // Completa los datos opcionales que el backend puede devolver vacíos
+  _buildTask(task) {
     return {
       ...task,
       description: task.description || '',
-      category: category || '',
-      priority: priority || '',
-      previousStatus: previousStatus || 'PORHACER'
+      category: task.category || '',
+      priority: task.priority || '',
+      previousStatus: task.previousStatus || 'PORHACER'
     };
   }
 
-  // ---------- CRUD ----------
-
   async loadFromBackend() {
-    const data = await pedir();
-    const extras = this._getExtras();
+    this.isLoading = true;
+    this.loadFailed = false;
+    this.renderBoard();
 
-    this.tasks = (data || []).map(task => this._buildTask(task, extras[task.id]));
-    this.render();
+    try {
+      const data = await pedir();
+      this.tasks = (data || []).map(task => this._buildTask(task));
+    } catch (error) {
+      this.loadFailed = true;
+      throw error;
+    } finally {
+      this.isLoading = false;
+      this.render();
+    }
   }
 
   async addTask(name, description, dueDate, status, category = '', priority = '') {
     const savedTask = await pedir('', {
       metodo: 'POST',
-      cuerpo: { name, description, dueDate, status: status || 'PORHACER' }
+      cuerpo: {
+        name, description, dueDate,
+        status: status || 'PORHACER',
+        category: category || null,
+        priority: priority || null
+      }
     });
 
-    this._saveExtra(savedTask.id, category, priority);
-    this.tasks.push(this._buildTask(savedTask, { category, priority }));
+    this.tasks.push(this._buildTask(savedTask));
     this.render();
   }
 
@@ -238,19 +232,23 @@ export class TaskManager {
     const existing = this.getTaskById(taskId);
     if (!existing) return;
 
+    // Al completarla recordamos de dónde venía, para poder desmarcarla después
     const seCompleta = status === 'DONE' && existing.status !== 'DONE';
     const previousStatus = seCompleta ? existing.status : existing.previousStatus || 'PORHACER';
 
     const updatedTask = await pedir(`/${taskId}`, {
       metodo: 'PUT',
-      cuerpo: { name, description, dueDate, status }
+      cuerpo: {
+        name, description, dueDate, status,
+        category: category || null,
+        priority: priority || null,
+        previousStatus
+      }
     });
-
-    this._saveExtra(taskId, category, priority, previousStatus);
 
     const index = this.tasks.findIndex(task => task.id === taskId);
     if (index !== -1) {
-      this.tasks[index] = this._buildTask(updatedTask, { category, priority, previousStatus });
+      this.tasks[index] = this._buildTask(updatedTask);
     }
     this.render();
   }
@@ -301,9 +299,13 @@ export class TaskManager {
       const scroll = contenedor.scrollTop;
       const tareas = this.tasks.filter(task => task.status === status && this.matchesSearch(task));
 
+      let mensaje = 'No hay tareas';
+      if (this.isLoading) mensaje = 'Cargando tareas…';
+      else if (this.loadFailed) mensaje = 'No se pudieron cargar las tareas';
+
       contenedor.innerHTML = tareas.length
         ? tareas.map(createTaskHtml).join('')
-        : 'No hay tareas';
+        : `<p class="columna-vacia">${mensaje}</p>`;
       contenedor.scrollTop = scroll;
       document.querySelector(contador).textContent = tareas.length;
     }
@@ -350,9 +352,9 @@ export class TaskManager {
     const urgentes = this.getUpcoming(0);
 
     this._setText('#mi-dia-contador', urgentes.length);
-    document.querySelector('#mi-dia-lista').innerHTML = urgentes.length
-      ? urgentes.map(createMyDayHtml).join('')
-      : '<li>No tienes nada urgente por hoy. ¡Buen trabajo!</li>';
+    document.querySelector('#mi-dia').classList.toggle('mi-dia-vacio', urgentes.length === 0);
+    this._setText('#mi-dia-resumen', urgentes.length ? '' : '· Todo al día, sin urgencias');
+    document.querySelector('#mi-dia-lista').innerHTML = urgentes.map(createMyDayHtml).join('');
   }
 
   renderReminders() {
