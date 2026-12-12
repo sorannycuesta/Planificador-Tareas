@@ -179,24 +179,35 @@ newTaskForm.addEventListener('submit', async function (event) {
     return;
   }
 
-  saveButton.disabled = true; // evita enviar dos veces mientras espera al servidor
-  try {
-    let message;
-    if (editingTaskId === null) {
-      await taskManager.addTask(data.name.trim(), data.description.trim(), data.dueDate, data.status, data.category, data.priority);
-      message = 'La tarea "' + data.name.trim() + '" se registró correctamente.';
-    } else {
-      await taskManager.updateTask(editingTaskId, data.name.trim(), data.description.trim(), data.dueDate, data.status, data.category, data.priority);
-      message = 'La tarea "' + data.name.trim() + '" se actualizó correctamente.';
-    }
+  const name = data.name.trim();
+  const description = data.description.trim();
 
-    showSuccess(message);
+  // Editar: la ventana se cierra al instante y el cambio se ve enseguida;
+  // el servidor lo confirma en segundo plano (si falla, se deshace y se avisa).
+  if (editingTaskId !== null) {
+    const taskId = editingTaskId;
+    bootstrap.Modal.getOrCreateInstance(modalElement).hide();
+    run(async () => {
+      await taskManager.updateTask(taskId, name, description, data.dueDate, data.status, data.category, data.priority);
+      showSuccess('La tarea "' + name + '" se actualizó correctamente.');
+    });
+    return;
+  }
+
+  // Crear: hay que esperar al servidor porque es quien asigna el id.
+  // Mientras tanto el botón queda bloqueado y muestra "Guardando…".
+  saveButton.disabled = true;
+  saveButton.textContent = 'Guardando…';
+  try {
+    await taskManager.addTask(name, description, data.dueDate, data.status, data.category, data.priority);
+    showSuccess('La tarea "' + name + '" se registró correctamente.');
     newTaskForm.reset();
     bootstrap.Modal.getOrCreateInstance(modalElement).hide();
   } catch (error) {
     showErrors([{ message: error.message }]);
   } finally {
     saveButton.disabled = false;
+    saveButton.textContent = 'Guardar tarea';
   }
 });
 
@@ -240,17 +251,20 @@ function askToDelete(taskId) {
   bootstrap.Modal.getOrCreateInstance(modalConfirmar).show();
 }
 
-document.querySelector('#btnConfirmarEliminar').addEventListener('click', async () => {
-  const task = taskManager.getTaskById(taskToDeleteId);
+document.querySelector('#btnConfirmarEliminar').addEventListener('click', () => {
+  if (taskToDeleteId === null) return; // ya se está eliminando: ignora clics repetidos
+
+  const taskId = taskToDeleteId;
+  const task = taskManager.getTaskById(taskId);
   const name = task ? task.name : '';
-  try {
-    await taskManager.deleteTask(taskToDeleteId);
-    showSuccess('La tarea "' + name + '" se eliminó.');
-  } catch (error) {
-    showApiError(error.message);
-  }
   taskToDeleteId = null;
+
+  // La ventana se cierra y la tarjeta desaparece al instante; el servidor confirma después
   bootstrap.Modal.getOrCreateInstance(modalConfirmar).hide();
+  run(async () => {
+    await taskManager.deleteTask(taskId);
+    showSuccess('La tarea "' + name + '" se eliminó.');
+  });
 });
 
 // ----- Panel lateral con los detalles -----

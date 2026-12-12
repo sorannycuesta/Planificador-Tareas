@@ -99,7 +99,7 @@ function createMoveOptionsHtml(currentStatus) {
 }
 
 // Tarjeta de una tarea en el tablero
-function createTaskHtml({ id, name, description, dueDate, status, category, priority }) {
+function createTaskHtml({ id, name, description, dueDate, status, category, priority, pending = false }) {
   const isDone = status === 'DONE';
   const venc = getDueInfo(dueDate, status);
 
@@ -111,10 +111,11 @@ function createTaskHtml({ id, name, description, dueDate, status, category, prio
 
   const clasePrioridad = priority ? ` prio-card-${priority.toLowerCase()}` : '';
   const claseCompletada = isDone ? ' completada' : '';
+  const clasePendiente = pending ? ' sincronizando' : '';
   const meta = formatDate(dueDate) + (category ? ` · ${escapeHtml(category)}` : '');
 
   return `
-    <article class="card tarjeta-tarea${claseCompletada}${clasePrioridad}" data-task-id="${id}" draggable="true">
+    <article class="card tarjeta-tarea${claseCompletada}${clasePrioridad}${clasePendiente}" data-task-id="${id}" draggable="${!pending}">
       <div class="card-body">
         <div class="d-flex align-items-center gap-2 mb-2">
           ${chipPrioridad}
@@ -177,6 +178,7 @@ export class TaskManager {
     this.monthOffset = 0;  // 0 = este mes, -1 = el anterior
     this.isLoading = false;  // true mientras se piden las tareas al backend
     this.loadFailed = false; // true si la última carga falló
+    this.pendingIds = new Set(); // tareas con un cambio todavía sin confirmar por el servidor
   }
 
   // ---------- CRUD (habla con el backend) ----------
@@ -228,35 +230,73 @@ export class TaskManager {
     return this.tasks.find(task => task.id === taskId);
   }
 
+  // Editar / mover / completar: el cambio se ve AL INSTANTE y el servidor lo confirma
+  // en segundo plano. Si el servidor falla, se deshace y se lanza el error.
   async updateTask(taskId, name, description, dueDate, status, category, priority) {
     const existing = this.getTaskById(taskId);
     if (!existing) return;
+    if (this.pendingIds.has(taskId)) {
+      throw new Error('Esta tarea se está guardando. Inténtalo de nuevo en un momento.');
+    }
+
+    const backup = { ...existing };
 
     // Al completarla recordamos de dónde venía, para poder desmarcarla después
     const seCompleta = status === 'DONE' && existing.status !== 'DONE';
     const previousStatus = seCompleta ? existing.status : existing.previousStatus || 'PORHACER';
 
-    const updatedTask = await pedir(`/${taskId}`, {
-      metodo: 'PUT',
-      cuerpo: {
-        name, description, dueDate, status,
-        category: category || null,
-        priority: priority || null,
-        previousStatus
-      }
+    // 1. Se aplica el cambio en pantalla
+    Object.assign(existing, {
+      name, description, dueDate, status, previousStatus,
+      category: category || '',
+      priority: priority || ''
     });
-
-    const index = this.tasks.findIndex(task => task.id === taskId);
-    if (index !== -1) {
-      this.tasks[index] = this._buildTask(updatedTask);
-    }
+    this.pendingIds.add(taskId);
     this.render();
+
+    // 2. Se confirma con el servidor
+    try {
+      const updatedTask = await pedir(`/${taskId}`, {
+        metodo: 'PUT',
+        cuerpo: {
+          name, description, dueDate, status, previousStatus,
+          category: category || null,
+          priority: priority || null
+        }
+      });
+      Object.assign(existing, this._buildTask(updatedTask));
+    } catch (error) {
+      Object.assign(existing, backup); // algo falló: la tarea vuelve a como estaba
+      throw error;
+    } finally {
+      this.pendingIds.delete(taskId);
+      this.render();
+    }
   }
 
+  // Eliminar: la tarjeta desaparece al instante; si el servidor falla, vuelve a su sitio
   async deleteTask(taskId) {
-    await pedir(`/${taskId}`, { metodo: 'DELETE' });
-    this.tasks = this.tasks.filter(task => task.id !== taskId);
+    const index = this.tasks.findIndex(task => task.id === taskId);
+    if (index === -1) return;
+    if (this.pendingIds.has(taskId)) {
+      throw new Error('Esta tarea se está guardando. Inténtalo de nuevo en un momento.');
+    }
+
+    const [removed] = this.tasks.splice(index, 1);
     this.render();
+
+    try {
+      await pedir(`/${taskId}`, { metodo: 'DELETE' });
+    } catch (error) {
+      // 404 = ya no existía en el servidor, así que el resultado es el que se quería
+      if (error.status !== 404) {
+        this.tasks.push(removed);
+        this.tasks.sort((a, b) => a.id - b.id);
+        throw error;
+      }
+    } finally {
+      this.render();
+    }
   }
 
   // ---------- Consultas ----------
@@ -304,7 +344,7 @@ export class TaskManager {
       else if (this.loadFailed) mensaje = 'No se pudieron cargar las tareas';
 
       contenedor.innerHTML = tareas.length
-        ? tareas.map(createTaskHtml).join('')
+        ? tareas.map(task => createTaskHtml({ ...task, pending: this.pendingIds.has(task.id) })).join('')
         : `<p class="columna-vacia">${mensaje}</p>`;
       contenedor.scrollTop = scroll;
       document.querySelector(contador).textContent = tareas.length;

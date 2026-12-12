@@ -22,5 +22,7 @@ export async function pedir(ruta = '', { metodo = 'GET', cuerpo } = {}) {
     const datos = await respuesta.json().catch(() => null);
     if (respuesta.ok) return datos;
 
-    throw new Error(datos?.message ?? `El servidor respondió con error ${respuesta.status}`);
+    const error = new Error(datos?.message ?? `El servidor respondió con error ${respuesta.status}`);
+    error.status = respuesta.status; // por ejemplo 404, para saber qué pasó
+    throw error;
 }
