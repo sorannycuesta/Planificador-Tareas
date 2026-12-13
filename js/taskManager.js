@@ -25,6 +25,13 @@ const LISTAS_TABLERO = [
 ];
 
 const NOMBRE_USUARIO = 'Soranny';
+
+// Título y subtítulo de cada vista (el Inicio usa el saludo)
+const TITULOS_VISTA = {
+  'mi-dia': ['Mi día', 'Lo que vence hoy, lo atrasado y lo que viene esta semana.'],
+  'mis-tareas': ['Mis tareas', 'Arrastra las tarjetas entre columnas o filtra por prioridad y categoría.'],
+  'calendario': ['Calendario', 'Elige un día para ver sus tareas o agregar una nueva.']
+};
 const MS_POR_DIA = 86400000;
 
 // ============================================================
@@ -46,18 +53,25 @@ function pad(n) {
 }
 
 // Date -> 'AAAA-MM-DD'
-function toDateText(date) {
+export function toDateText(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 // 'AAAA-MM-DD' -> Date en hora local
-function parseDate(dateString) {
+export function parseDate(dateString) {
   const [year, month, day] = dateString.split('-').map(Number);
   return new Date(year, month - 1, day);
 }
 
+// Suma (o resta) días a una fecha 'AAAA-MM-DD'
+export function addDays(dateString, days) {
+  const date = parseDate(dateString);
+  date.setDate(date.getDate() + days);
+  return toDateText(date);
+}
+
 // '2026-11-30' -> '30 nov'
-function formatDate(dateString) {
+export function formatDate(dateString) {
   if (!dateString) return 'Sin fecha';
   return parseDate(dateString)
     .toLocaleDateString('es', { day: 'numeric', month: 'short' })
@@ -167,6 +181,37 @@ function createMyDayHtml(item) {
     </li>`;
 }
 
+// Fila de una tarea con acciones rápidas (vistas "Mi día" y "Calendario")
+function createDayRowHtml({ task, info }) {
+  const isDone = task.status === 'DONE';
+  const nombre = escapeHtml(task.name);
+  const clasePrioridad = task.priority ? ` prio-card-${task.priority.toLowerCase()}` : '';
+  const meta = [
+    formatDate(task.dueDate),
+    task.category && escapeHtml(task.category),
+    task.priority && `Prioridad ${escapeHtml(task.priority.toLowerCase())}`
+  ].filter(Boolean).join(' · ');
+  const chip = isDone
+    ? '<span class="vencimiento venc-hecha">Completada</span>'
+    : `<span class="vencimiento ${info.clase}">${info.texto}</span>`;
+
+  const botonesPendiente = `
+      <button type="button" class="fila-hecha btn btn-borde btn-sm" aria-label="Marcar como hecha: ${nombre}"><i class="bi bi-check2" aria-hidden="true"></i> Hecha</button>
+      <button type="button" class="fila-posponer btn btn-borde btn-sm" aria-label="Posponer un día: ${nombre}" title="Pasa la fecha al día siguiente (a mañana si ya venció)"><i class="bi bi-arrow-right" aria-hidden="true"></i> Posponer</button>`;
+
+  return `
+    <li class="fila-tarea${clasePrioridad}" data-task-id="${task.id}">
+      <div class="fila-texto">
+        <div class="fw-medium${isDone ? ' fila-texto-hecha' : ''}">${nombre}</div>
+        <small class="texto-suave">${meta}</small>
+      </div>
+      ${chip}
+      <div class="fila-acciones">${isDone ? '' : botonesPendiente}
+        <button type="button" class="fila-editar btn btn-borde btn-sm" aria-label="Editar: ${nombre}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+      </div>
+    </li>`;
+}
+
 // ============================================================
 // Gestor de tareas (conectado al backend)
 // ============================================================
@@ -179,6 +224,9 @@ export class TaskManager {
     this.isLoading = false;  // true mientras se piden las tareas al backend
     this.loadFailed = false; // true si la última carga falló
     this.pendingIds = new Set(); // tareas con un cambio todavía sin confirmar por el servidor
+    this.vista = 'inicio';       // vista activa: inicio, mi-dia, mis-tareas o calendario
+    this.selectedDate = toDateText(new Date()); // día elegido en la vista Calendario
+    this.filters = { priority: '', category: '' }; // filtros de la vista Mis tareas
   }
 
   // ---------- CRUD (habla con el backend) ----------
@@ -301,7 +349,12 @@ export class TaskManager {
 
   // ---------- Consultas ----------
 
+  // ¿La tarea se muestra en el tablero? (buscador y, en "Mis tareas", los filtros)
   matchesSearch(task) {
+    if (this.vista === 'mis-tareas') {
+      if (this.filters.priority && task.priority !== this.filters.priority) return false;
+      if (this.filters.category && task.category !== this.filters.category) return false;
+    }
     if (!this.searchText) return true;
     const text = `${task.name} ${task.description} ${task.category}`.toLowerCase();
     return text.includes(this.searchText);
@@ -331,6 +384,9 @@ export class TaskManager {
     this.renderMyDay();
     this.renderReminders();
     this.renderCalendar();
+    this.renderNavBadges();
+    this.renderMyDayView();
+    this.renderCalendarView();
   }
 
   renderBoard() {
@@ -384,8 +440,9 @@ export class TaskManager {
       detalle += '.';
     }
 
-    this._setText('#saludo', `${saludo}, ${NOMBRE_USUARIO}`);
-    this._setText('#saludo-detalle', detalle);
+    const [titulo, subtitulo] = TITULOS_VISTA[this.vista] || [`${saludo}, ${NOMBRE_USUARIO}`, detalle];
+    this._setText('#saludo', titulo);
+    this._setText('#saludo-detalle', subtitulo);
   }
 
   renderMyDay() {
@@ -442,7 +499,6 @@ export class TaskManager {
         atributos = ` class="${clase}" title="${pendientes} ${texto}"`;
       }
 
-      // REVISAR: la clase "dia-hoy" debe coincidir con la de tu CSS
       const numero = fecha === hoyTexto ? `<span class="dia-hoy">${dia}</span>` : dia;
       celdas.push(`<td${atributos}>${numero}</td>`);
     }
@@ -454,6 +510,102 @@ export class TaskManager {
       filas += `<tr>${celdas.slice(i, i + 7).join('')}</tr>`;
     }
     document.querySelector('#calendario-cuerpo').innerHTML = filas;
+  }
+
+  // Números del menú lateral: tareas urgentes y tareas pendientes
+  renderNavBadges() {
+    this._setBadge('#nav-contador-mi-dia', this.getUpcoming(0).length);
+    this._setBadge('#nav-contador-mis-tareas', this.tasks.filter(task => task.status !== 'DONE').length);
+  }
+
+  // Vista "Mi día": para hoy (atrasadas y de hoy) y próximos 7 días
+  renderMyDayView() {
+    const hoy = this.getUpcoming(0);
+    const proximos = this.getUpcoming(7).filter(({ info }) => info.dias > 0);
+
+    this._setText('#vd-hoy-contador', hoy.length);
+    this._setText('#vd-proximos-contador', proximos.length);
+    document.querySelector('#vd-hoy-lista').innerHTML = hoy.length
+      ? hoy.map(createDayRowHtml).join('')
+      : '<li class="columna-vacia">No tienes nada urgente por hoy. ¡Buen trabajo!</li>';
+    document.querySelector('#vd-proximos-lista').innerHTML = proximos.length
+      ? proximos.map(createDayRowHtml).join('')
+      : '<li class="columna-vacia">No hay tareas para los próximos 7 días.</li>';
+  }
+
+  // Cambia de mes en los dos calendarios (delta: -1, +1 o 0 para volver a este mes)
+  changeMonth(delta) {
+    this.monthOffset = delta === 0 ? 0 : this.monthOffset + delta;
+    const hoy = new Date();
+    this.selectedDate = this.monthOffset === 0
+      ? toDateText(hoy)
+      : toDateText(new Date(hoy.getFullYear(), hoy.getMonth() + this.monthOffset, 1));
+    this.renderCalendar();
+    this.renderCalendarView();
+  }
+
+  // Vista "Calendario": mes grande con las tareas de cada día y detalle del día elegido
+  renderCalendarView() {
+    const hoy = new Date();
+    const hoyTexto = toDateText(hoy);
+    const mes = new Date(hoy.getFullYear(), hoy.getMonth() + this.monthOffset, 1);
+    const year = mes.getFullYear();
+    const month = mes.getMonth();
+    const mayuscula = texto => texto.charAt(0).toUpperCase() + texto.slice(1);
+
+    this._setText('#cal-titulo', mayuscula(mes.toLocaleDateString('es', { month: 'long', year: 'numeric' })));
+
+    const porFecha = {};
+    for (const task of this.tasks) {
+      if (task.dueDate) (porFecha[task.dueDate] ||= []).push(task);
+    }
+
+    const huecosIniciales = (mes.getDay() + 6) % 7;  // la semana empieza en lunes
+    const diasDelMes = new Date(year, month + 1, 0).getDate();
+    let celdas = '<span class="cal-hueco"></span>'.repeat(huecosIniciales);
+
+    for (let dia = 1; dia <= diasDelMes; dia++) {
+      const fecha = toDateText(new Date(year, month, dia));
+      const tareas = porFecha[fecha] || [];
+      const visibles = tareas.slice(0, 2);
+      const restantes = tareas.length - visibles.length;
+
+      const clases = ['cal-dia'];
+      if (tareas.length) clases.push('cal-con-tareas');
+      if (fecha === hoyTexto) clases.push('cal-hoy');
+      if (fecha === this.selectedDate) clases.push('cal-seleccionado');
+
+      const chips = visibles.map(task => {
+        const prioridad = task.priority ? ` cal-chip-${task.priority.toLowerCase()}` : '';
+        const hecha = task.status === 'DONE' ? ' cal-chip-hecha' : '';
+        return `<span class="cal-chip${prioridad}${hecha}">${escapeHtml(task.name)}</span>`;
+      }).join('');
+      const mas = restantes > 0 ? `<span class="cal-mas">+${restantes} más</span>` : '';
+      const resumen = `${dia}: ${tareas.length} ${tareas.length === 1 ? 'tarea' : 'tareas'}`;
+
+      celdas += `<button type="button" class="${clases.join(' ')}" data-fecha="${fecha}" aria-label="${resumen}" aria-pressed="${fecha === this.selectedDate}"><span class="cal-numero">${dia}</span>${chips}${mas}</button>`;
+    }
+    document.querySelector('#cal-cuerpo').innerHTML = celdas;
+
+    // Detalle del día elegido: primero las pendientes, por prioridad
+    const orden = task => (task.status === 'DONE' ? 10 : 0) + (ORDEN_PRIORIDAD[task.priority] ?? 3);
+    const delDia = (porFecha[this.selectedDate] || [])
+      .sort((a, b) => orden(a) - orden(b))
+      .map(task => ({ task, info: getDueInfo(task.dueDate, task.status) }));
+    const fechaLarga = mayuscula(parseDate(this.selectedDate)
+      .toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' }));
+
+    this._setText('#cal-dia-titulo', this.selectedDate === hoyTexto ? `${fechaLarga} · hoy` : fechaLarga);
+    this._setText('#cal-dia-contador', delDia.length);
+    document.querySelector('#cal-dia-lista').innerHTML = delDia.length
+      ? delDia.map(createDayRowHtml).join('')
+      : '<li class="columna-vacia">No hay tareas para este día.</li>';
+  }
+
+  _setBadge(selector, cantidad) {
+    const badge = document.querySelector(selector);
+    badge.textContent = cantidad;
+    badge.classList.toggle('d-none', cantidad === 0);
   }
 
   _setText(selector, text) {

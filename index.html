@@ -41,13 +41,13 @@
 
         <nav aria-label="Principal">
           <ul class="nav flex-column gap-1">
-            <li><a class="nav-link active" href="#" aria-current="page" data-label="Inicio"><i class="bi bi-house-door"
+            <li><a class="nav-link active" href="#inicio" aria-current="page" data-vista="inicio" data-label="Inicio"><i class="bi bi-house-door"
                   aria-hidden="true"></i> <span class="nav-texto">Inicio</span></a></li>
-            <li><a class="nav-link" href="#mi-dia" data-label="Mi día"><i class="bi bi-sun" aria-hidden="true"></i>
-                <span class="nav-texto">Mi día</span></a></li>
-            <li><a class="nav-link" href="#tablero" data-label="Mis tareas"><i class="bi bi-check2-square"
-                  aria-hidden="true"></i> <span class="nav-texto">Mis tareas</span></a></li>
-            <li><a class="nav-link" href="#calendario" data-label="Calendario"><i class="bi bi-calendar3"
+            <li><a class="nav-link" href="#mi-dia" data-vista="mi-dia" data-label="Mi día"><i class="bi bi-sun" aria-hidden="true"></i>
+                <span class="nav-texto">Mi día</span> <span class="nav-contador d-none" id="nav-contador-mi-dia"></span></a></li>
+            <li><a class="nav-link" href="#mis-tareas" data-vista="mis-tareas" data-label="Mis tareas"><i class="bi bi-check2-square"
+                  aria-hidden="true"></i> <span class="nav-texto">Mis tareas</span> <span class="nav-contador d-none" id="nav-contador-mis-tareas"></span></a></li>
+            <li><a class="nav-link" href="#calendario" data-vista="calendario" data-label="Calendario"><i class="bi bi-calendar3"
                   aria-hidden="true"></i> <span class="nav-texto">Calendario</span></a></li>
           </ul>
         </nav>
@@ -56,7 +56,7 @@
     </aside>
 
     <!-- ========== CONTENIDO PRINCIPAL ========== -->
-    <main class="contenido flex-grow-1 p-3 p-md-4">
+    <main class="contenido flex-grow-1 p-3 p-md-4" data-vista="inicio">
 
       <!-- Aviso de conexión con el servidor -->
       <div id="alertaConexion" class="alert alert-info d-flex align-items-center gap-3 d-none" role="status">
@@ -98,23 +98,24 @@
         </div>
       </header>
 
-      <div class="row g-4">
+      <!-- Saludo y botón Nueva tarea -->
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+        <div>
+          <h1 class="saludo mb-0" id="saludo">Hola, Soranny</h1>
+          <p class="texto-suave mb-0" id="saludo-detalle"></p>
+        </div>
+        <button type="button" class="btn btn-primario" id="btnNuevaTarea"><i class="bi bi-plus-lg"
+            aria-hidden="true"></i> Nueva tarea</button>
+      </div>
+
+      <!-- Vista Inicio y Mis tareas (comparten el tablero) -->
+      <div class="row g-4" id="vista-principal">
 
         <!-- ===== Columna central ===== -->
-        <div class="col-12 col-xl-9">
-
-          <!-- Saludo y botón Nueva tarea -->
-          <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
-            <div>
-              <h1 class="saludo mb-0" id="saludo">Hola, Soranny</h1>
-              <p class="texto-suave mb-0" id="saludo-detalle"></p>
-            </div>
-            <button type="button" class="btn btn-primario" id="btnNuevaTarea"><i class="bi bi-plus-lg"
-                aria-hidden="true"></i> Nueva tarea</button>
-          </div>
+        <div class="col-12 col-xl-9 columna-central">
 
           <!-- 4 cards de resumen -->
-          <section class="row row-cols-2 row-cols-md-4 g-3 mb-3" aria-label="Resumen de tareas">
+          <section class="row row-cols-2 row-cols-md-4 g-3 mb-3" id="resumen" aria-label="Resumen de tareas">
             <div class="col">
               <div class="card resumen resumen-total h-100">
                 <div class="card-body">
@@ -171,6 +172,22 @@
             <div class="card-body">
               <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                 <h2 class="titulo-seccion me-auto mb-0" id="titulo-tareas">Mis tareas</h2>
+                <div class="filtros-tablero align-items-center gap-2">
+                  <select class="form-select form-select-sm" id="filtroPrioridad" aria-label="Filtrar por prioridad">
+                    <option value="">Todas las prioridades</option>
+                    <option>Alta</option>
+                    <option>Media</option>
+                    <option>Baja</option>
+                  </select>
+                  <select class="form-select form-select-sm" id="filtroCategoria" aria-label="Filtrar por categoría">
+                    <option value="">Todas las categorías</option>
+                    <option>Website</option>
+                    <option>Diseño</option>
+                    <option>App móvil</option>
+                    <option>Branding</option>
+                  </select>
+                  <button type="button" class="btn btn-borde btn-sm" id="btnLimpiarFiltros">Limpiar</button>
+                </div>
               </div>
 
               <div class="row g-3" id="lista-tareas">
@@ -208,7 +225,7 @@
         </div>
 
         <!-- ===== Columna derecha: calendario, recordatorios y progreso ===== -->
-        <aside class="col-12 col-xl-3" aria-label="Calendario, recordatorios y progreso">
+        <aside class="col-12 col-xl-3" id="panel-derecho" aria-label="Calendario, recordatorios y progreso">
           <div class="row g-4">
 
             <div class="col-12 col-md-6 col-xl-12">
@@ -271,6 +288,68 @@
           </div>
         </aside>
 
+      </div>
+
+      <!-- ===== Vista: Mi día ===== -->
+      <div class="vista-extra" id="vista-mi-dia">
+        <div class="row g-4">
+          <div class="col-12 col-xl-6">
+            <section class="card h-100" aria-labelledby="titulo-vd-hoy">
+              <div class="card-body">
+                <div class="d-flex align-items-center mb-3">
+                  <h2 class="titulo-seccion me-auto mb-0" id="titulo-vd-hoy"><i class="bi bi-sun" aria-hidden="true"></i> Para hoy</h2>
+                  <span class="contador" id="vd-hoy-contador">0</span>
+                </div>
+                <ul class="list-unstyled d-grid gap-2 mb-0" id="vd-hoy-lista"></ul>
+              </div>
+            </section>
+          </div>
+          <div class="col-12 col-xl-6">
+            <section class="card h-100" aria-labelledby="titulo-vd-proximos">
+              <div class="card-body">
+                <div class="d-flex align-items-center mb-3">
+                  <h2 class="titulo-seccion me-auto mb-0" id="titulo-vd-proximos"><i class="bi bi-calendar-week" aria-hidden="true"></i> Próximos 7 días</h2>
+                  <span class="contador" id="vd-proximos-contador">0</span>
+                </div>
+                <ul class="list-unstyled d-grid gap-2 mb-0" id="vd-proximos-lista"></ul>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== Vista: Calendario ===== -->
+      <div class="vista-extra" id="vista-calendario">
+        <div class="row g-4">
+          <div class="col-12 col-xl-8">
+            <section class="card" aria-labelledby="cal-titulo">
+              <div class="card-body">
+                <div class="d-flex align-items-center gap-1 mb-3">
+                  <h2 class="titulo-seccion me-auto mb-0" id="cal-titulo"></h2>
+                  <button type="button" class="btn btn-borde btn-sm" id="cal-hoy">Hoy</button>
+                  <button type="button" class="btn btn-icono" id="cal-anterior" aria-label="Mes anterior"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+                  <button type="button" class="btn btn-icono" id="cal-siguiente" aria-label="Mes siguiente"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+                </div>
+                <div class="cal-semana" aria-hidden="true">
+                  <span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span>
+                </div>
+                <div class="cal-cuerpo" id="cal-cuerpo"></div>
+              </div>
+            </section>
+          </div>
+          <div class="col-12 col-xl-4">
+            <section class="card" aria-labelledby="cal-dia-titulo">
+              <div class="card-body">
+                <div class="d-flex align-items-center mb-3">
+                  <h2 class="titulo-pequeno me-auto mb-0" id="cal-dia-titulo"></h2>
+                  <span class="contador" id="cal-dia-contador">0</span>
+                </div>
+                <button type="button" class="btn btn-primario w-100 mb-3" id="cal-anadir"><i class="bi bi-plus-lg" aria-hidden="true"></i> Añadir tarea para este día</button>
+                <ul class="list-unstyled d-grid gap-2 mb-0" id="cal-dia-lista"></ul>
+              </div>
+            </section>
+          </div>
+        </div>
       </div>
     </main>
   </div>

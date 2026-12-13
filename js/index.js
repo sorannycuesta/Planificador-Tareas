@@ -1,4 +1,4 @@
-import { TaskManager, escapeHtml, getDueInfo, PRIORIDADES, COLUMNAS } from './taskManager.js';
+import { TaskManager, escapeHtml, getDueInfo, PRIORIDADES, COLUMNAS, toDateText, addDays, formatDate } from './taskManager.js';
 
 // ===== Instancia de TaskManager conectada al Backend =====
 const taskManager = new TaskManager();
@@ -131,7 +131,7 @@ let editingTaskId = null;
 const formTitle = document.querySelector('#titulo-formulario');
 const saveButton = document.querySelector('#btnGuardarTarea');
 
-function openTaskForm(task = null, presetStatus = 'PORHACER') {
+function openTaskForm(task = null, presetStatus = 'PORHACER', presetDate = '') {
   hideErrors();
   newTaskForm.reset();
 
@@ -150,6 +150,7 @@ function openTaskForm(task = null, presetStatus = 'PORHACER') {
     formTitle.textContent = 'Nueva tarea';
     saveButton.textContent = 'Guardar tarea';
     newTaskStatusSelect.value = presetStatus;
+    newTaskDueDateInput.value = presetDate; // por ejemplo, el día elegido en el calendario
   }
   bootstrap.Modal.getOrCreateInstance(modalElement).show();
 }
@@ -395,21 +396,99 @@ document.querySelector('#buscar').addEventListener('input', (event) => {
   taskManager.searchText = event.target.value.trim().toLowerCase();
   taskManager.render();
 });
-// ===== Calendario =====
-document.querySelector('#mes-anterior').addEventListener('click', () => {
-  taskManager.monthOffset--;
-  taskManager.renderCalendar();
+// ===== Calendarios (el pequeño del Inicio y el grande de la vista Calendario) =====
+document.querySelector('#mes-anterior').addEventListener('click', () => taskManager.changeMonth(-1));
+document.querySelector('#mes-siguiente').addEventListener('click', () => taskManager.changeMonth(1));
+document.querySelector('#cal-anterior').addEventListener('click', () => taskManager.changeMonth(-1));
+document.querySelector('#cal-siguiente').addEventListener('click', () => taskManager.changeMonth(1));
+document.querySelector('#cal-hoy').addEventListener('click', () => taskManager.changeMonth(0));
+
+// Elegir un día del calendario grande
+document.querySelector('#cal-cuerpo').addEventListener('click', (event) => {
+  const dia = event.target.closest('.cal-dia');
+  if (!dia) return;
+  taskManager.selectedDate = dia.dataset.fecha;
+  taskManager.renderCalendarView();
 });
-document.querySelector('#mes-siguiente').addEventListener('click', () => {
-  taskManager.monthOffset++;
-  taskManager.renderCalendar();
+
+// Crear una tarea para el día elegido (la fecha ya viene puesta en el formulario)
+document.querySelector('#cal-anadir').addEventListener('click', () => {
+  openTaskForm(null, 'PORHACER', taskManager.selectedDate);
 });
-// ===== Menú lateral =====
-const enlacesMenu = document.querySelectorAll('.sidebar .nav-link');
-enlacesMenu.forEach((enlace) => {
-  enlace.addEventListener('click', () => {
-    enlacesMenu.forEach((e) => { e.classList.remove('active'); e.removeAttribute('aria-current'); });
-    enlace.classList.add('active');
-    enlace.setAttribute('aria-current', 'page');
+
+// ===== Acciones rápidas de las filas (vista Mi día y detalle del día del calendario) =====
+function handleRowAction(event) {
+  const fila = event.target.closest('.fila-tarea');
+  if (!fila) return;
+
+  const taskId = Number(fila.dataset.taskId);
+  const task = taskManager.getTaskById(taskId);
+  if (!task) return;
+
+  if (event.target.closest('.fila-hecha')) {
+    run(() => markAsDone(taskId));
+  } else if (event.target.closest('.fila-posponer')) {
+    // Pasa al día siguiente de su fecha; si ya venció, a mañana
+    const hoy = toDateText(new Date());
+    const nuevaFecha = addDays(task.dueDate < hoy ? hoy : task.dueDate, 1);
+    run(async () => {
+      await taskManager.updateTask(taskId, task.name, task.description, nuevaFecha, task.status, task.category, task.priority);
+      showSuccess('La tarea "' + task.name + '" pasó al ' + formatDate(nuevaFecha) + '.');
+    });
+  } else if (event.target.closest('.fila-editar')) {
+    openTaskForm(task);
+  }
+}
+['#vd-hoy-lista', '#vd-proximos-lista', '#cal-dia-lista'].forEach((selector) => {
+  document.querySelector(selector).addEventListener('click', handleRowAction);
+});
+
+// ===== Filtros de la vista "Mis tareas" =====
+const filtroPrioridad = document.querySelector('#filtroPrioridad');
+const filtroCategoria = document.querySelector('#filtroCategoria');
+
+filtroPrioridad.addEventListener('change', () => {
+  taskManager.filters.priority = filtroPrioridad.value;
+  taskManager.render();
+});
+filtroCategoria.addEventListener('change', () => {
+  taskManager.filters.category = filtroCategoria.value;
+  taskManager.render();
+});
+document.querySelector('#btnLimpiarFiltros').addEventListener('click', () => {
+  filtroPrioridad.value = '';
+  filtroCategoria.value = '';
+  taskManager.filters = { priority: '', category: '' };
+  taskManager.render();
+});
+
+// ===== Menú lateral: cada opción es una vista (la dirección cambia: #inicio, #mi-dia...) =====
+const VISTAS = ['inicio', 'mi-dia', 'mis-tareas', 'calendario'];
+const contenido = document.querySelector('main');
+const menuLateral = document.querySelector('#menuLateral');
+
+function showView() {
+  const nombre = location.hash.slice(1);
+  const vista = VISTAS.includes(nombre) ? nombre : 'inicio';
+
+  contenido.dataset.vista = vista; // el CSS muestra y oculta las secciones según este valor
+  taskManager.vista = vista;
+  taskManager.render();
+
+  document.querySelectorAll('.sidebar .nav-link').forEach((enlace) => {
+    const activo = enlace.dataset.vista === vista;
+    enlace.classList.toggle('active', activo);
+    if (activo) {
+      enlace.setAttribute('aria-current', 'page');
+    } else {
+      enlace.removeAttribute('aria-current');
+    }
   });
-});
+
+  window.scrollTo(0, 0);
+  const menu = bootstrap.Offcanvas.getInstance(menuLateral); // en celular, cierra el menú
+  if (menu) menu.hide();
+}
+
+window.addEventListener('hashchange', showView);
+showView();

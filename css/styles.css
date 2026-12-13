@@ -179,6 +179,62 @@ body {
   box-shadow: 0 0 0 .25rem rgba(63, 163, 116, .25);
 }
 
+/* ===== Vistas: el menú lateral decide qué se ve ===== */
+.vista-extra {
+  display: none;
+}
+
+main[data-vista="mi-dia"] #vista-mi-dia,
+main[data-vista="calendario"] #vista-calendario {
+  display: block;
+}
+
+main[data-vista="mi-dia"] #vista-principal,
+main[data-vista="calendario"] #vista-principal {
+  display: none;
+}
+
+/* Mis tareas: solo el tablero, a todo el ancho */
+main[data-vista="mis-tareas"] #resumen,
+main[data-vista="mis-tareas"] #mi-dia,
+main[data-vista="mis-tareas"] #panel-derecho {
+  display: none;
+}
+
+main[data-vista="mis-tareas"] .columna-central {
+  flex: 0 0 100%;
+  width: 100%;
+  max-width: 100%;
+}
+
+.filtros-tablero {
+  display: none;
+}
+
+main[data-vista="mis-tareas"] .filtros-tablero {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.filtros-tablero .form-select {
+  width: auto;
+  min-height: 36px;
+}
+
+/* Números del menú (en celular van al final de la fila; en pantallas grandes, sobre el ícono) */
+.nav-contador {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--primario);
+  color: #fff;
+  font-size: .6875rem;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+
 /* ===== Menú lateral flotante (solo pantallas grandes) ===== */
 @media (min-width: 992px) {
   .sidebar {
@@ -238,6 +294,16 @@ body {
 
   .sidebar .nav-texto {
     display: none;
+  }
+
+  .nav-contador {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    min-width: 18px;
+    margin-left: 0;
+    line-height: 18px;
+    box-shadow: 0 0 0 2px #fff;
   }
 
   .sidebar .nav-link:hover {
@@ -818,7 +884,7 @@ header .btn-icono {
   padding: 4px 0;
 }
 
-.hoy {
+.dia-hoy {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -866,4 +932,146 @@ select:focus-visible,
 textarea:focus-visible {
   outline: 3px solid var(--primario);
   outline-offset: 2px;
+}
+
+/* ===== Filas de tareas (vista Mi día y detalle del día del calendario) ===== */
+.fila-tarea {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  background: var(--blanco);
+}
+
+.fila-texto {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.fila-texto-hecha {
+  color: var(--texto-2);
+  text-decoration: line-through;
+}
+
+.fila-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ===== Calendario grande ===== */
+.cal-semana,
+.cal-cuerpo {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cal-semana span {
+  padding-bottom: 6px;
+  color: var(--texto-2);
+  font-weight: 500;
+  text-align: center;
+}
+
+.cal-hueco {
+  min-height: 96px;
+}
+
+.cal-dia {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  min-height: 96px;
+  padding: 6px;
+  overflow: hidden;
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  background: var(--blanco);
+  color: var(--texto);
+  text-align: left;
+}
+
+.cal-dia:hover {
+  border-color: var(--lila);
+}
+
+.cal-seleccionado {
+  border-color: var(--primario);
+  box-shadow: 0 0 0 2px rgba(124, 92, 191, .25);
+}
+
+.cal-numero {
+  font-size: .8125rem;
+  font-weight: 600;
+}
+
+.cal-hoy .cal-numero {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--primario);
+  color: #fff;
+}
+
+.cal-chip {
+  display: block;
+  padding: 0 6px;
+  overflow: hidden;
+  border-left: 3px solid var(--lila);
+  border-radius: 6px;
+  background: #EFE4F9;
+  color: #4A2F7A;
+  font-size: .6875rem;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-chip-alta  { border-left-color: #F08A94; }
+.cal-chip-media { border-left-color: #F5CB66; }
+.cal-chip-baja  { border-left-color: #7FCBA0; }
+
+.cal-chip-hecha {
+  opacity: .55;
+  text-decoration: line-through;
+}
+
+.cal-mas {
+  color: var(--texto-2);
+  font-size: .6875rem;
+}
+
+/* En pantallas pequeñas solo se muestra un puntito en los días con tareas */
+@media (max-width: 767px) {
+  .cal-dia,
+  .cal-hueco {
+    min-height: 48px;
+  }
+
+  .cal-dia {
+    align-items: center;
+    padding: 4px;
+  }
+
+  .cal-chip,
+  .cal-mas {
+    display: none;
+  }
+
+  .cal-con-tareas::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--primario);
+  }
 }
