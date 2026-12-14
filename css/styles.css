@@ -11,7 +11,7 @@
   --periwinkle: #C3C7F4;
   --borde: #E9DDF2;
   --texto: #3B2A55;
-  --texto-2: #6B5C80;
+  --texto-2: #5E4F73;
 
   --fuente-titulos: 'Poppins', sans-serif;
   --fuente-texto: 'Inter', sans-serif;
@@ -233,6 +233,22 @@ main[data-vista="mis-tareas"] .filtros-tablero {
   font-weight: 600;
   line-height: 20px;
   text-align: center;
+}
+
+/* ===== Botón "Nueva tarea" del encabezado (en pantallas pequeñas queda solo el +) ===== */
+.btn-nueva {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 44px;
+  padding: 0 14px;
+  white-space: nowrap;
+}
+
+@media (min-width: 768px) {
+  .btn-nueva {
+    padding: 0 20px;
+  }
 }
 
 /* ===== Menú lateral flotante (solo pantallas grandes) ===== */
@@ -543,6 +559,9 @@ header .btn-icono {
 
 /* ===== Tablero de tareas por columnas ===== */
 .columna {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   border-radius: 20px;
   padding: 12px;
 }
@@ -581,6 +600,7 @@ header .btn-icono {
 
 /* Sin scroll interno: las columnas crecen con sus tarjetas y la página se desplaza */
 .columna-tarjetas {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: 12px;

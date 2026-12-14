@@ -13,8 +13,13 @@ export async function pedir(ruta = '', { metodo = 'GET', cuerpo } = {}) {
             headers: encabezados,
             body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo)
         });
-    } catch {
-        throw new Error('No se pudo conectar con la API. Verifica que Spring Boot esté encendido.');
+    } catch (error) {
+        // Aquí caen todos los fallos de red: servidor apagado o dormido, CORS, dirección equivocada...
+        console.error('No se pudo llamar a', API_URL + ruta, error);
+        const enLocal = API_URL.startsWith('http://localhost');
+        throw new Error(enLocal
+            ? `No se pudo conectar con la API (${API_URL}). Verifica que Spring Boot esté encendido.`
+            : 'No se pudo conectar con el servidor. Si estuvo inactivo puede tardar hasta un minuto en despertar: espera y pulsa "Reintentar".');
     }
 
     if (respuesta.status === 204) return null;
