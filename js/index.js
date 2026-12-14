@@ -49,29 +49,35 @@ let apiErrorTimer = null;
 const taskApiAlert = document.querySelector('#taskApiAlert');
 
 function validFormFieldInput(data) {
-  const errors = [];
+    const errors = [];
+    const today = toDateText(new Date());
 
-  if (data.name.trim() === '') {
-    errors.push({ field: 'name', message: 'El nombre de la tarea no puede estar vacío.' });
-  }
-  if (data.description.trim() === '') {
-    errors.push({ field: 'description', message: 'La descripción no puede estar vacía.' });
-  }
-  if (data.dueDate === '') {
-    errors.push({ field: 'dueDate', message: 'Debes elegir una fecha de entrega.' });
-  }
-  if (data.status === '') {
-    errors.push({ field: 'status', message: 'Debes seleccionar un estado.' });
-  }
-  if (data.category === '') {
-    errors.push({ field: 'category', message: 'Debes elegir una categoría.' });
-  }
-  if (data.priority === '') {
-    errors.push({ field: 'priority', message: 'Debes elegir una prioridad.' });
-  }
-
-  return { isValid: errors.length === 0, errors: errors };
+    if (data.name.trim() === '') {
+        errors.push({ field: 'name', message: 'El nombre de la tarea no puede estar vacío.' });
+    }
+    if (data.description.trim() === '') {
+        errors.push({ field: 'description', message: 'La descripción no puede estar vacía.' });
+    }
+    if (data.dueDate === '') {
+        errors.push({ field: 'dueDate', message: 'Debes elegir una fecha de entrega.' });
+    } else if (data.dueDate < today) {
+        errors.push({ field: 'dueDate', message: 'La fecha de entrega no puede ser anterior a hoy.' });
+    }
+    if (data.status === '') {
+        errors.push({ field: 'status', message: 'Debes seleccionar un estado.' });
+    }
+    if (data.category === '') {
+        errors.push({ field: 'category', message: 'Debes elegir una categoría.' });
+    }
+    if (data.priority === '') {
+        errors.push({ field: 'priority', message: 'Debes elegir una prioridad.' });
+    }
+    return {
+        isValid: errors.length === 0,
+        errors: errors
+    };
 }
+
 
 const fieldElements = {
   name: newTaskNameInput,
@@ -132,8 +138,9 @@ const formTitle = document.querySelector('#titulo-formulario');
 const saveButton = document.querySelector('#btnGuardarTarea');
 
 function openTaskForm(task = null, presetStatus = 'PORHACER', presetDate = '') {
-  hideErrors();
-  newTaskForm.reset();
+    hideErrors();
+    newTaskForm.reset();
+    newTaskDueDateInput.min = toDateText(new Date());
 
   if (task) {
     editingTaskId = task.id;
